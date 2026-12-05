@@ -23,7 +23,7 @@ The source workflow contains the public endpoint URL and reads only the shared s
 
 ## Accepted payload
 
-The sender supplies the source signal ID, public source URL, publication timestamp, qualified MOEX instrument, LONG/SHORT direction, horizon/timeframe, entry/stop/target metadata, and the source filter score/decision. The Worker validates the schema and rejects signals older than 72 hours, future timestamps, unsupported instruments, malformed IDs, and invalid prices.
+The sender supplies the source signal ID, public source URL, publication timestamp, qualified MOEX stock/futures instrument (including `@FORTS` contracts), LONG/SHORT direction, horizon/timeframe, entry/stop/target metadata, and the source filter score/decision. The Worker validates the schema and rejects signals older than 72 hours, future timestamps, unsupported instruments, malformed IDs, and invalid prices. If the source has no publication timestamp, collection time is used for freshness validation.
 
 ## Delivery and safety
 
