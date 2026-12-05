@@ -43,7 +43,7 @@ async function telegramApi(env: Env, method: string, payload: Record<string, unk
     body: JSON.stringify(payload)
   });
   if (!response.ok) throw new Error(`Telegram API returned HTTP ${response.status}`);
-  const result = await response.json() as { ok?: boolean; description?: string };
+  const result = await response.json() as { ok?: boolean; description?: string; result?: { message_id?: number } };
   if (!result.ok) throw new Error("Telegram API rejected the request");
   return result;
 }
@@ -112,12 +112,17 @@ function demoCardText(orderType: string, quantity: string, status = "тольк�
   ].join("\n");
 }
 
-async function sendDemoPreview(chatId: number, env: Env): Promise<void> {
-  await telegramApi(env, "sendMessage", {
+async function sendDemoPreview(chatId: number, userId: number, env: Env): Promise<void> {
+  const response = await telegramApi(env, "sendMessage", {
     chat_id: chatId,
     text: demoCardText("не выбран", "не задано"),
     reply_markup: demoKeyboard()
   });
+  const messageId = response.result?.message_id;
+  if (!messageId) throw new Error("Telegram did not return demo message_id");
+  await env.DB.prepare(
+    "INSERT INTO demo_cards (chat_id, message_id, owner_user_id, order_type, quantity, status) VALUES (?, ?, ?, 'не выбран', 'не задано', 'active')"
+  ).bind(String(chatId), messageId, String(userId)).run();
 }
 
 function readDemoCardState(text: string | undefined): { orderType: string; quantity: string } | null {
@@ -128,22 +133,20 @@ function readDemoCardState(text: string | undefined): { orderType: string; quant
   return { orderType, quantity };
 }
 
-async function editDemoCard(
-  chatId: number,
-  messageId: number,
-  env: Env,
-  orderType: string,
-  quantity: string,
-  status = "только просмотр параметров."
-): Promise<void> {
+function demoStatusText(status: string): string {
+  if (status === "confirmed") return "тестовый просмотр подтверждён — сделка не открыта.";
+  if (status === "cancelled") return "тест отменён.";
+  return "только просмотр параметров.";
+}
+
+async function editDemoCard(chatId: number, messageId: number, env: Env, orderType: string, quantity: string, status: string): Promise<void> {
   await telegramApi(env, "editMessageText", {
     chat_id: chatId,
     message_id: messageId,
-    text: demoCardText(orderType, quantity, status),
-    reply_markup: status === "только просмотр параметров." ? demoKeyboard() : { inline_keyboard: [] }
+    text: demoCardText(orderType, quantity, demoStatusText(status)),
+    reply_markup: status === "active" ? demoKeyboard() : { inline_keyboard: [] }
   });
 }
-
 async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
   const message = update.message;
   if (message) {
@@ -187,71 +190,45 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
         callback_query_id: callback.id,
         text: "Открываю тестовую карточку."
       });
-      await sendDemoPreview(chatId!, env);
+      await sendDemoPreview(chatId!, userId!, env);
       return;
     }
 
     const messageId = callback.message?.message_id;
-    const cardState = readDemoCardState(callback.message?.text);
-    if (
-      callback.data === "demo:type:market" ||
-      callback.data === "demo:type:limit" ||
-      callback.data === "demo:qty:1" ||
-      callback.data === "demo:qty:10" ||
-      callback.data === "demo:qty:100" ||
-      callback.data === "demo:confirm" ||
-      callback.data === "demo:cancel"
-    ) {
-      if (!messageId || !cardState) {
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: "Карточка устарела. Отправь /demo для новой карточки.",
-          show_alert: true
-        });
+    const action = callback.data ?? "";
+    if (action.startsWith("demo:type:") || action.startsWith("demo:qty:") || action === "demo:confirm" || action === "demo:cancel") {
+      if (!messageId) {
+        await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Карточка устарела. Отправь /demo для новой карточки.", show_alert: true });
         return;
       }
-
-      if (callback.data === "demo:type:market" || callback.data === "demo:type:limit") {
-        const selectedType = callback.data.endsWith(":market") ? "Рыночная" : "Лимитная";
-        await editDemoCard(chatId!, messageId, env, selectedType, cardState.quantity);
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: `В карточке выбран тип: ${selectedType}.`
-        });
+      const card = await env.DB.prepare("SELECT owner_user_id, order_type, quantity, status FROM demo_cards WHERE chat_id = ? AND message_id = ?")
+        .bind(String(chatId), messageId).first<{ owner_user_id: string; order_type: string; quantity: string; status: string }>();
+      if (!card || card.owner_user_id !== String(userId) || card.status !== "active") {
+        await telegramApi(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Карточка уже закрыта или устарела. Отправь /demo для новой.", show_alert: true });
         return;
       }
-
-      if (callback.data === "demo:qty:1" || callback.data === "demo:qty:10" || callback.data === "demo:qty:100") {
-        const quantity = callback.data.split(":")[2];
-        await editDemoCard(chatId!, messageId, env, cardState.orderType, quantity);
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: `В карточке выбрано количество: ${quantity}.`
-        });
-        return;
+      if (action === "demo:type:market" || action === "demo:type:limit") {
+        const selectedType = action.endsWith(":market") ? "Рыночная" : "Лимитная";
+        await env.DB.prepare("UPDATE demo_cards SET order_type = ?, updated_at = CURRENT_TIMESTAMP WHERE chat_id = ? AND message_id = ? AND owner_user_id = ? AND status = 'active'")
+          .bind(selectedType, String(chatId), messageId, String(userId)).run();
+      } else if (action === "demo:qty:1" || action === "demo:qty:10" || action === "demo:qty:100") {
+        const quantity = action.split(":")[2];
+        await env.DB.prepare("UPDATE demo_cards SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE chat_id = ? AND message_id = ? AND owner_user_id = ? AND status = 'active'")
+          .bind(quantity, String(chatId), messageId, String(userId)).run();
+      } else {
+        const nextStatus = action === "demo:confirm" ? "confirmed" : "cancelled";
+        await env.DB.prepare("UPDATE demo_cards SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE chat_id = ? AND message_id = ? AND owner_user_id = ? AND status = 'active'")
+          .bind(nextStatus, String(chatId), messageId, String(userId)).run();
       }
-
-      if (callback.data === "demo:confirm") {
-        await editDemoCard(chatId!, messageId, env, cardState.orderType, cardState.quantity,
-          "тестовый просмотр подтверждён — сделка не открыта.");
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: "Тест подтверждён. Заявка не отправлялась.",
-          show_alert: true
-        });
-        return;
-      }
-
-      if (callback.data === "demo:cancel") {
-        await editDemoCard(chatId!, messageId, env, cardState.orderType, cardState.quantity, "тест отменён.");
-        await telegramApi(env, "answerCallbackQuery", {
-          callback_query_id: callback.id,
-          text: "Тест отменён. Реальные заявки отключены."
-        });
-        return;
-      }
+      const current = await env.DB.prepare("SELECT order_type, quantity, status FROM demo_cards WHERE chat_id = ? AND message_id = ?")
+        .bind(String(chatId), messageId).first<{ order_type: string; quantity: string; status: string }>();
+      if (current) await editDemoCard(chatId!, messageId, env, current.order_type, current.quantity, current.status);
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: current?.status === "confirmed" ? "Тест подтверждён. Заявка не отправлялась." : current?.status === "cancelled" ? "Тест отменён." : "Карточка обновлена."
+      });
+      return;
     }
-
     await telegramApi(env, "answerCallbackQuery", {
       callback_query_id: callback.id,
       text: "Неизвестное действие.",
@@ -331,10 +308,19 @@ document.getElementById('f').addEventListener('submit',async e=>{e.preventDefaul
       return json({ error: "Invalid JSON" }, 400);
     }
 
+    let claimedUpdate = false;
     try {
+      if (typeof update.update_id === "number") {
+        const claim = await env.DB.prepare("INSERT OR IGNORE INTO processed_telegram_updates (update_id) VALUES (?)").bind(update.update_id).run();
+        claimedUpdate = (claim.meta?.changes ?? 0) > 0;
+        if (!claimedUpdate) return json({ ok: true, duplicate: true });
+      }
       await handleUpdate(update, env);
       return json({ ok: true });
     } catch {
+      if (claimedUpdate && typeof update.update_id === "number") {
+        await env.DB.prepare("DELETE FROM processed_telegram_updates WHERE update_id = ?").bind(update.update_id).run();
+      }
       return json({ error: "Webhook processing failed" }, 500);
     }
   }
