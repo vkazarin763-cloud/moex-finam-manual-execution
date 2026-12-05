@@ -54,8 +54,9 @@ function validateSignal(value: unknown): ExternalMoexSignal | null {
   if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
   if (typeof s.source !== "string" || !s.source.trim() || s.source.length > 80) return null;
   if (typeof s.source_url !== "string" || !s.source_url.startsWith("https://") || s.source_url.length > 1000) return null;
-  if (!validTimestamp(s.published_at)) return null;
-  if (typeof s.instrument !== "string" || !/^[A-Z0-9]{1,20}@(MISX|RTSX|RUSX)$/.test(s.instrument)) return null;
+  if (s.published_at !== null && s.published_at !== undefined && !validTimestamp(s.published_at)) return null;
+  if ((s.published_at === null || s.published_at === undefined) && !validTimestamp(s.collected_at)) return null;
+  if (typeof s.instrument !== "string" || !/^[A-Z0-9][A-Z0-9.-]{0,30}@(MISX|RTSX|RUSX|FORTS)$/.test(s.instrument)) return null;
   if (s.direction !== "LONG" && s.direction !== "SHORT") return null;
   if (!validPrice(s.entry_price) || !validPrice(s.stop_price)) return null;
   if (s.target_prices !== undefined &&
@@ -68,6 +69,7 @@ function validateSignal(value: unknown): ExternalMoexSignal | null {
   if (s.parse_notes !== undefined &&
       (!Array.isArray(s.parse_notes) || s.parse_notes.length > 20 ||
        !s.parse_notes.every((v) => typeof v === "string" && v.length <= 300))) return null;
+  if (!s.published_at) s.published_at = s.collected_at;
   return s as unknown as ExternalMoexSignal;
 }
 
