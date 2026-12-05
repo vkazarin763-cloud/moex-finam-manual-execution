@@ -27,7 +27,7 @@ async function finamJson<T>(
     ...init,
     headers: {
       "content-type": "application/json",
-      ...(init.headers ?? {})
+      ...((init.headers ?? {}) as Record<string, string>)
     },
     signal: AbortSignal.timeout(12_000)
   });
