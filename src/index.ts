@@ -20,7 +20,7 @@ type TelegramUpdate = {
     id: string;
     data?: string;
     from?: { id?: number };
-    message?: { chat?: { id?: number }; message_id?: number };
+    message?: { chat?: { id?: number }; message_id?: number; text?: string };
   };
 };
 
@@ -77,40 +77,70 @@ async function sendDemoSignal(chatId: number, env: Env): Promise<void> {
   });
 }
 
-async function sendDemoPreview(chatId: number, env: Env): Promise<void> {
-  const text = [
+function demoKeyboard() {
+  return {
+    inline_keyboard: [
+      [{ text: "Рыночная заявка (тест)", callback_data: "demo:type:market" }],
+      [{ text: "Лимитная заявка (тест)", callback_data: "demo:type:limit" }],
+      [
+        { text: "Количество: 1", callback_data: "demo:qty:1" },
+        { text: "10", callback_data: "demo:qty:10" },
+        { text: "100", callback_data: "demo:qty:100" }
+      ],
+      [{ text: "Подтвердить просмотр (тест)", callback_data: "demo:confirm" }],
+      [{ text: "Отменить тест", callback_data: "demo:cancel" }]
+    ]
+  };
+}
+
+function demoCardText(orderType: string, quantity: string, status = "только просмотр параметров.") {
+  return [
     "📋 КАРТОЧКА СДЕЛКИ · ТЕСТ",
     "",
     "Инструмент: SBER@MISX",
     "Тип: акция",
     "Направление: LONG",
-    "Тип заявки: не выбран",
+    `Тип заявки: ${orderType}`,
     "Цена входа: нет данных",
     "Текущая котировка: не запрашивалась",
     "Stop Loss: нет данных",
     "Take Profit: нет данных",
-    "Количество: не задано",
+    `Количество: ${quantity}`,
     "",
-    "Статус: только просмотр параметров.",
+    `Статус: ${status}`,
     "Реальные заявки отключены. Никакая заявка не будет отправлена."
   ].join("\n");
+}
 
+async function sendDemoPreview(chatId: number, env: Env): Promise<void> {
   await telegramApi(env, "sendMessage", {
     chat_id: chatId,
-    text,
-    reply_markup: {
-      inline_keyboard: [
-        [{ text: "Рыночная заявка (тест)", callback_data: "demo:type:market" }],
-        [{ text: "Лимитная заявка (тест)", callback_data: "demo:type:limit" }],
-        [
-          { text: "Количество: 1", callback_data: "demo:qty:1" },
-          { text: "10", callback_data: "demo:qty:10" },
-          { text: "100", callback_data: "demo:qty:100" }
-        ],
-        [{ text: "Подтвердить просмотр (тест)", callback_data: "demo:confirm" }],
-        [{ text: "Отменить тест", callback_data: "demo:cancel" }]
-      ]
-    }
+    text: demoCardText("не выбран", "не задано"),
+    reply_markup: demoKeyboard()
+  });
+}
+
+function readDemoCardState(text: string | undefined): { orderType: string; quantity: string } | null {
+  if (!text?.includes("КАРТОЧКА СДЕЛКИ · ТЕСТ")) return null;
+  const orderType = text.match(/^Тип заявки: (не выбран|Рыночная|Лимитная)$/m)?.[1];
+  const quantity = text.match(/^Количество: (не задано|1|10|100)$/m)?.[1];
+  if (!orderType || !quantity) return null;
+  return { orderType, quantity };
+}
+
+async function editDemoCard(
+  chatId: number,
+  messageId: number,
+  env: Env,
+  orderType: string,
+  quantity: string,
+  status = "только просмотр параметров."
+): Promise<void> {
+  await telegramApi(env, "editMessageText", {
+    chat_id: chatId,
+    message_id: messageId,
+    text: demoCardText(orderType, quantity, status),
+    reply_markup: status === "только просмотр параметров." ? demoKeyboard() : { inline_keyboard: [] }
   });
 }
 
@@ -161,9 +191,68 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
       return;
     }
 
-    if (callback.data === "demo:type:market" || callback.data === "demo:type:limit") {
-      const selectedType = callback.data.endsWith(":market") ? "Рыночная" : "Лимитная";
-      await telegramApi(env, "answerCallbackQuery", {
+    const messageId = callback.message?.message_id;
+    const cardState = readDemoCardState(callback.message?.text);
+    if (
+      callback.data === "demo:type:market" ||
+      callback.data === "demo:type:limit" ||
+      callback.data === "demo:qty:1" ||
+      callback.data === "demo:qty:10" ||
+      callback.data === "demo:qty:100" ||
+      callback.data === "demo:confirm" ||
+      callback.data === "demo:cancel"
+    ) {
+      if (!messageId || !cardState) {
+        await telegramApi(env, "answerCallbackQuery", {
+          callback_query_id: callback.id,
+          text: "Карточка устарела. Отправь /demo для новой карточки.",
+          show_alert: true
+        });
+        return;
+      }
+
+      if (callback.data === "demo:type:market" || callback.data === "demo:type:limit") {
+        const selectedType = callback.data.endsWith(":market") ? "Рыночная" : "Лимитная";
+        await editDemoCard(chatId!, messageId, env, selectedType, cardState.quantity);
+        await telegramApi(env, "answerCallbackQuery", {
+          callback_query_id: callback.id,
+          text: `В карточке выбран тип: ${selectedType}.`
+        });
+        return;
+      }
+
+      if (callback.data === "demo:qty:1" || callback.data === "demo:qty:10" || callback.data === "demo:qty:100") {
+        const quantity = callback.data.split(":")[2];
+        await editDemoCard(chatId!, messageId, env, cardState.orderType, quantity);
+        await telegramApi(env, "answerCallbackQuery", {
+          callback_query_id: callback.id,
+          text: `В карточке выбрано количество: ${quantity}.`
+        });
+        return;
+      }
+
+      if (callback.data === "demo:confirm") {
+        await editDemoCard(chatId!, messageId, env, cardState.orderType, cardState.quantity,
+          "тестовый просмотр подтверждён — сделка не открыта.");
+        await telegramApi(env, "answerCallbackQuery", {
+          callback_query_id: callback.id,
+          text: "Тест подтверждён. Заявка не отправлялась.",
+          show_alert: true
+        });
+        return;
+      }
+
+      if (callback.data === "demo:cancel") {
+        await editDemoCard(chatId!, messageId, env, cardState.orderType, cardState.quantity, "тест отменён.");
+        await telegramApi(env, "answerCallbackQuery", {
+          callback_query_id: callback.id,
+          text: "Тест отменён. Реальные заявки отключены."
+        });
+        return;
+      }
+    }
+
+    await telegramApi(env, "answerCallbackQuery", {
         callback_query_id: callback.id,
         text: `Выбран тестовый тип: ${selectedType}.`
       });
