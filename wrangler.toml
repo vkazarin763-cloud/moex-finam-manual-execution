@@ -3,8 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-12-05"
 
 [vars]
-REAL_TRADING_ENABLED = "false"
+ALLOWED_CHAT_IDS = "7898623218"
+ALLOWED_USER_IDS = "7898623218"
 APP_MODE = "safe-scaffold"
+REAL_TRADING_ENABLED = "false"
 
 [observability.logs]
 enabled = true
