@@ -92,6 +92,21 @@ export default {
       });
     }
 
+    // Phone-friendly setup page. The setup secret is entered locally and sent only in a header.
+    if (request.method === "GET" && url.pathname === "/admin/setup") {
+      return new Response(`<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Настройка Telegram</title>
+<body style="font:16px system-ui;max-width:520px;margin:40px auto;padding:0 18px;background:#111;color:#eee">
+<h2>Регистрация Telegram webhook</h2>
+<p>Вставь SETUP_SECRET из Cloudflare. Он отправится защищённым запросом и не попадёт в адрес ссылки.</p>
+<form id="f"><input id="s" type="password" autocomplete="off" required placeholder="SETUP_SECRET" style="box-sizing:border-box;width:100%;padding:14px;margin:8px 0;background:#222;color:white;border:1px solid #666;border-radius:8px">
+<button style="padding:12px 18px">Зарегистрировать webhook</button></form><pre id="r" style="white-space:pre-wrap"></pre>
+<script>
+document.getElementById('f').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');const out=document.getElementById('r');b.disabled=true;out.textContent='Выполняется…';try{const res=await fetch('/admin/register-webhook',{method:'POST',headers:{'X-Setup-Secret':document.getElementById('s').value,'Content-Type':'application/json'},body:'{}'});const data=await res.json();out.textContent=res.ok?'Готово: Telegram webhook зарегистрирован.':'Ошибка: '+(data.error||res.status);if(res.ok){document.getElementById('s').value='';}}catch{out.textContent='Не удалось выполнить запрос. Попробуй ещё раз.'}finally{b.disabled=false;}});
+</script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
+
     // One-time setup helper: register this Worker as the Telegram webhook.
     // It is protected by a separate secret sent only in a request header.
     if (request.method === "POST" && url.pathname === "/admin/register-webhook") {
