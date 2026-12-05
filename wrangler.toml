@@ -9,5 +9,5 @@ APP_MODE = "safe-scaffold"
 [[d1_databases]]
 binding = "DB"
 database_name = "moex-finam-manual-execution"
-database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+database_id = "55f8fe8f-1449-4252-885a-c381cf821e46"
 migrations_dir = "migrations"
