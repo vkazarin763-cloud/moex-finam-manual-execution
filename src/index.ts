@@ -260,6 +260,8 @@ export default {
         setupSecretConfigured: Boolean(env.SETUP_SECRET && env.SETUP_SECRET.length >= 32),
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
+        finamApiSecretConfigured: Boolean(env.FINAM_API_SECRET),
+        finamSourceAppIdConfigured: Boolean(env.FINAM_SOURCE_APP_ID),
         mode: env.APP_MODE || "safe-scaffold"
       });
     }
