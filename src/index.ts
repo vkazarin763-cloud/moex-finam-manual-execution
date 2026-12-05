@@ -1,4 +1,5 @@
 import { inspectFinamConnection } from "./finam.ts";
+import { ingestExternalSignal } from "./signal-ingest.ts";
 
 export interface Env {
   DB: D1Database;
@@ -10,6 +11,7 @@ export interface Env {
   REAL_TRADING_ENABLED: string;
   APP_MODE: string;
   FINAM_API_SECRET: string;
+  SIGNAL_INGEST_SECRET: string;
 }
 
 type TelegramUpdate = {
@@ -244,6 +246,14 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (request.method === "POST" && url.pathname === "/ingest/external-signal") {
+      return ingestExternalSignal(
+        request,
+        env,
+        request.headers.get("X-Signal-Ingest-Secret")
+      );
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       return json({
         ok: true,
@@ -260,6 +270,7 @@ export default {
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
         finamApiSecretConfigured: Boolean(env.FINAM_API_SECRET),
+        signalIngestSecretConfigured: Boolean(env.SIGNAL_INGEST_SECRET && env.SIGNAL_INGEST_SECRET.length >= 32),
         mode: env.APP_MODE || "safe-scaffold"
       });
     }
