@@ -6,6 +6,10 @@ compatibility_date = "2026-12-05"
 REAL_TRADING_ENABLED = "false"
 APP_MODE = "safe-scaffold"
 
+[observability.logs]
+enabled = true
+invocation_logs = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "moex-finam-manual-execution"
