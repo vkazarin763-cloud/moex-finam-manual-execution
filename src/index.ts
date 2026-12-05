@@ -1,3 +1,5 @@
+import { inspectFinamConnection } from "./finam.ts";
+
 export interface Env {
   DB: D1Database;
   BOT_TOKEN: string;
@@ -7,6 +9,7 @@ export interface Env {
   ALLOWED_CHAT_IDS: string;
   REAL_TRADING_ENABLED: string;
   APP_MODE: string;
+  FINAM_API_SECRET: string;
 }
 
 type TelegramUpdate = {
@@ -256,6 +259,7 @@ export default {
         setupSecretConfigured: Boolean(env.SETUP_SECRET && env.SETUP_SECRET.length >= 32),
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
+        finamApiSecretConfigured: Boolean(env.FINAM_API_SECRET),
         mode: env.APP_MODE || "safe-scaffold"
       });
     }
@@ -272,6 +276,40 @@ export default {
 <script>
 document.getElementById('f').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');const out=document.getElementById('r');b.disabled=true;out.textContent='Выполняется…';try{const res=await fetch('/admin/register-webhook',{method:'POST',headers:{'X-Setup-Secret':document.getElementById('s').value,'Content-Type':'application/json'},body:'{}'});const data=await res.json();out.textContent=res.ok?'Готово: Telegram webhook зарегистрирован.':'Ошибка: '+(data.error||res.status);if(res.ok){document.getElementById('s').value='';}}catch{out.textContent='Не удалось выполнить запрос. Попробуй ещё раз.'}finally{b.disabled=false;}});
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
+
+
+    if (request.method === "GET" && url.pathname === "/admin/finam-check") {
+      return new Response(`<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Проверка Finam</title>
+<body style="font:16px system-ui;max-width:520px;margin:40px auto;padding:0 18px;background:#111;color:#eee">
+<h2>Проверка подключения Finam</h2>
+<p>Проверка только читает доступные счета. Заявки не выставляются.</p>
+<form id="f"><input id="s" type="password" autocomplete="off" required placeholder="SETUP_SECRET" style="box-sizing:border-box;width:100%;padding:14px;margin:8px 0;background:#222;color:white;border:1px solid #666;border-radius:8px">
+<button style="padding:12px 18px">Проверить подключение</button></form><pre id="r" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<script>
+document.getElementById('f').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');const out=document.getElementById('r');b.disabled=true;out.textContent='Проверяем Finam…';try{const res=await fetch('/admin/finam-check',{method:'POST',headers:{'X-Setup-Secret':document.getElementById('s').value}});const data=await res.json();out.textContent=JSON.stringify(data,null,2);if(res.ok)document.getElementById('s').value='';}catch{out.textContent='Не удалось выполнить запрос. Попробуй ещё раз.'}finally{b.disabled=false;}});
+</script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
+
+    if (request.method === "POST" && url.pathname === "/admin/finam-check") {
+      const setupSecret = request.headers.get("X-Setup-Secret");
+      if (!env.SETUP_SECRET || setupSecret !== env.SETUP_SECRET) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      try {
+        const result = await inspectFinamConnection(env);
+        return json({
+          ok: true,
+          mode: "read-only-check",
+          orderSubmissionImplemented: false,
+          ...result
+        });
+      } catch {
+        // Keep broker responses and credential details out of public responses/logs.
+        return json({ ok: false, error: "Finam connection check failed. Verify the Cloudflare secrets and Finam API access." }, 502);
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/admin/register-webhook") {
