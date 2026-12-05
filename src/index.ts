@@ -93,6 +93,16 @@ export default {
     }
 
     // Phone-friendly setup page. The setup secret is entered locally and sent only in a header.
+    if (request.method === "GET" && url.pathname === "/admin/setup-check") {
+      return json({
+        workerResponding: true,
+        setupSecretConfigured: Boolean(env.SETUP_SECRET && env.SETUP_SECRET.length >= 32),
+        botTokenConfigured: Boolean(env.BOT_TOKEN),
+        webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
+        mode: env.APP_MODE || "safe-scaffold"
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/admin/setup") {
       return new Response(`<!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
