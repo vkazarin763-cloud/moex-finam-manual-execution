@@ -1,19 +1,30 @@
 # Finam API reference (verified baseline)
 
-Source: official Finam Trade REST API documentation  
-https://api.finam.ru/docs/rest/
+Sources:
+- Official Finam Trade REST API documentation: https://api.finam.ru/docs/rest/
+- Official Finam Trade gRPC/API documentation: https://api.finam.ru/docs/grpc/
 
-The documentation identifies the service as REST 2.0 with base URL `https://api.finam.ru`.
+The service uses REST 2.0 with base URL `https://api.finam.ru`.
 
-## Authentication
+## Authentication and the readonly flag
 
-- `POST /v1/sessions`
-- Request body includes `secret` (Finam API token); the schema also lists `source_app_id`.
+- `POST /v1/sessions` accepts `secret` and optional `source_app_id`.
 - The returned JWT is used as `Authorization: Bearer <token>`.
+- `POST /v1/sessions/details` returns `account_ids`, `expires_at`, market-data permissions, and `readonly`.
+- Finam defines `readonly` as whether the session and trading accounts in the token are marked read-only.
 
-The API token and JWT must exist only in Cloudflare Worker Secrets/runtime memory. Never log or commit them.
+The authentication request schema does not expose a `readonly` request parameter. Therefore, a response of `readonly: false` must be treated as a broker-issued session that is **not marked read-only**; the Worker must not infer that the credential is restricted. The setting cannot be changed by simply changing the local response handling. Confirm the API-key permission settings with Finam or issue a separately restricted credential if Finam provides that option.
 
-## Order endpoints
+The current Worker has no order-submission, order-modification, or cancellation implementation. Keep the Finam API secret only in Cloudflare Worker Secrets/runtime memory. Never log or commit it.
+
+## Read account snapshot
+
+- `GET /v1/accounts/{account_id}` returns account type/status, `equity`, `unrealized_profit`, `positions`, `cash`, and portfolio margin information.
+- Position fields include symbol, quantity, average/current price, daily P&L, and unrealized P&L.
+
+The current integration uses this GET endpoint only and returns a limited snapshot. It does not call any order endpoint.
+
+## Order endpoints (documented, not implemented)
 
 - List orders: `GET /v1/accounts/{account_id}/orders`
 - Place exchange order: `POST /v1/accounts/{account_id}/orders`
@@ -42,4 +53,4 @@ This reference is not sufficient to safely activate trading by itself. Before co
 
 SL/TP submission is intentionally out of scope for the first order-placement milestone. Do not send signal SL/TP levels to Finam until their semantics and the account/instrument behavior are independently validated.
 
-The Worker currently has no Finam client and cannot place or cancel orders. `REAL_TRADING_ENABLED` remains `false`.
+`REAL_TRADING_ENABLED=false` remains mandatory. Do not add order-submission code or enable real trading as part of read-only account inspection.
