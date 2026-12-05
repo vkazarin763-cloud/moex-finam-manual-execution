@@ -100,6 +100,13 @@ async function sendDemoPreview(chatId: number, env: Env): Promise<void> {
     text,
     reply_markup: {
       inline_keyboard: [
+        [{ text: "Рыночная заявка (тест)", callback_data: "demo:type:market" }],
+        [{ text: "Лимитная заявка (тест)", callback_data: "demo:type:limit" }],
+        [
+          { text: "Количество: 1", callback_data: "demo:qty:1" },
+          { text: "10", callback_data: "demo:qty:10" },
+          { text: "100", callback_data: "demo:qty:100" }
+        ],
         [{ text: "Подтвердить просмотр (тест)", callback_data: "demo:confirm" }],
         [{ text: "Отменить тест", callback_data: "demo:cancel" }]
       ]
@@ -151,6 +158,32 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
         text: "Открываю тестовую карточку."
       });
       await sendDemoPreview(chatId!, env);
+      return;
+    }
+
+    if (callback.data === "demo:type:market" || callback.data === "demo:type:limit") {
+      const selectedType = callback.data.endsWith(":market") ? "Рыночная" : "Лимитная";
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: `Выбран тестовый тип: ${selectedType}.`
+      });
+      await telegramApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: `Тип заявки выбран: ${selectedType} (тест). Это не отправка заявки в Finam.`
+      });
+      return;
+    }
+
+    if (callback.data === "demo:qty:1" || callback.data === "demo:qty:10" || callback.data === "demo:qty:100") {
+      const quantity = callback.data.split(":")[2];
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: `Тестовое количество: ${quantity}.`
+      });
+      await telegramApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: `Количество выбрано: ${quantity} (тест). Это значение не передаётся брокеру.`
+      });
       return;
     }
 
