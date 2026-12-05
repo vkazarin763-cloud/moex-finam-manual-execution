@@ -2,6 +2,7 @@ export interface SignalIngestEnv {
   DB: D1Database;
   BOT_TOKEN: string;
   ALLOWED_CHAT_IDS: string;
+  SIGNAL_INGEST_SECRET: string;
 }
 
 export interface ExternalMoexSignal {
@@ -101,7 +102,7 @@ export async function ingestExternalSignal(
   env: SignalIngestEnv,
   suppliedSecret: string | null
 ): Promise<Response> {
-  const expected = (env as SignalIngestEnv & { SIGNAL_INGEST_SECRET?: string }).SIGNAL_INGEST_SECRET;
+  const expected = env.SIGNAL_INGEST_SECRET;
   if (!expected || suppliedSecret !== expected) return json({ error: "Unauthorized" }, 401);
 
   let body: unknown;
