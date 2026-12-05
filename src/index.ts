@@ -1,3 +1,5 @@
+import { inspectFinamConnection } from "./finam.ts";
+
 export interface Env {
   DB: D1Database;
   BOT_TOKEN: string;
@@ -7,6 +9,8 @@ export interface Env {
   ALLOWED_CHAT_IDS: string;
   REAL_TRADING_ENABLED: string;
   APP_MODE: string;
+  FINAM_API_SECRET: string;
+  FINAM_SOURCE_APP_ID: string;
 }
 
 type TelegramUpdate = {
@@ -272,6 +276,26 @@ export default {
 <script>
 document.getElementById('f').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');const out=document.getElementById('r');b.disabled=true;out.textContent='Выполняется…';try{const res=await fetch('/admin/register-webhook',{method:'POST',headers:{'X-Setup-Secret':document.getElementById('s').value,'Content-Type':'application/json'},body:'{}'});const data=await res.json();out.textContent=res.ok?'Готово: Telegram webhook зарегистрирован.':'Ошибка: '+(data.error||res.status);if(res.ok){document.getElementById('s').value='';}}catch{out.textContent='Не удалось выполнить запрос. Попробуй ещё раз.'}finally{b.disabled=false;}});
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
+
+
+    if (request.method === "POST" && url.pathname === "/admin/finam-check") {
+      const setupSecret = request.headers.get("X-Setup-Secret");
+      if (!env.SETUP_SECRET || setupSecret !== env.SETUP_SECRET) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      try {
+        const result = await inspectFinamConnection(env);
+        return json({
+          ok: true,
+          mode: "read-only-check",
+          orderSubmissionImplemented: false,
+          ...result
+        });
+      } catch {
+        // Keep broker responses and credential details out of public responses/logs.
+        return json({ ok: false, error: "Finam connection check failed. Verify the Cloudflare secrets and Finam API access." }, 502);
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/admin/register-webhook") {
