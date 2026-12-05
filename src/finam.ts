@@ -1,6 +1,5 @@
 export interface FinamEnv {
   FINAM_API_SECRET: string;
-  FINAM_SOURCE_APP_ID: string;
 }
 
 type FinamTokenResponse = { token?: string };
@@ -41,15 +40,14 @@ async function finamJson<T>(
 }
 
 export async function inspectFinamConnection(env: FinamEnv) {
-  if (!env.FINAM_API_SECRET || !env.FINAM_SOURCE_APP_ID) {
+  if (!env.FINAM_API_SECRET) {
     throw new Error("Finam credentials are not configured");
   }
 
   const auth = await finamJson<FinamTokenResponse>("/v1/sessions", {
     method: "POST",
     body: JSON.stringify({
-      secret: env.FINAM_API_SECRET,
-      source_app_id: env.FINAM_SOURCE_APP_ID
+      secret: env.FINAM_API_SECRET
     })
   });
 
