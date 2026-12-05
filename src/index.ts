@@ -18,8 +18,9 @@ type TelegramUpdate = {
   };
   callback_query?: {
     id: string;
+    data?: string;
     from?: { id?: number };
-    message?: { chat?: { id?: number } };
+    message?: { chat?: { id?: number }; message_id?: number };
   };
 };
 
@@ -47,6 +48,65 @@ async function telegramApi(env: Env, method: string, payload: Record<string, unk
   return result;
 }
 
+const SAFE_REPLY =
+  "Сервис ручного исполнения запущен в безопасном режиме. Реальные заявки пока отключены.\n\n" +
+  "Торговля: выключена. Автоматическая отправка заявок не выполняется.";
+
+async function sendDemoSignal(chatId: number, env: Env): Promise<void> {
+  const text = [
+    "🧪 ТЕСТОВЫЙ СИГНАЛ — НЕ РЫНОЧНАЯ РЕКОМЕНДАЦИЯ",
+    "",
+    "SBER@MISX · LONG",
+    "Тип инструмента: акция",
+    "Источник: демонстрационный пример",
+    "Цена входа: нет данных",
+    "Stop Loss: нет данных",
+    "Take Profit: нет данных",
+    "",
+    "Это тест интерфейса. Котировки не запрашивались."
+  ].join("\n");
+
+  await telegramApi(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    reply_markup: {
+      inline_keyboard: [[
+        { text: "📋 Открыть карточку (тест)", callback_data: "demo:preview" }
+      ]]
+    }
+  });
+}
+
+async function sendDemoPreview(chatId: number, env: Env): Promise<void> {
+  const text = [
+    "📋 КАРТОЧКА СДЕЛКИ · ТЕСТ",
+    "",
+    "Инструмент: SBER@MISX",
+    "Тип: акция",
+    "Направление: LONG",
+    "Тип заявки: не выбран",
+    "Цена входа: нет данных",
+    "Текущая котировка: не запрашивалась",
+    "Stop Loss: нет данных",
+    "Take Profit: нет данных",
+    "Количество: не задано",
+    "",
+    "Статус: только просмотр параметров.",
+    "Реальные заявки отключены. Никакая заявка не будет отправлена."
+  ].join("\n");
+
+  await telegramApi(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "Подтвердить просмотр (тест)", callback_data: "demo:confirm" }],
+        [{ text: "Отменить тест", callback_data: "demo:cancel" }]
+      ]
+    }
+  });
+}
+
 async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
   const message = update.message;
   if (message) {
@@ -56,12 +116,19 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
       return;
     }
 
-    const text = (message.text ?? "").trim();
-    let reply = "Сервис ручного исполнения запущен в безопасном режиме. Реальные заявки пока отключены.";
-    if (text === "/start" || text === "/status") {
-      reply += "\n\nТорговля: выключена. Автоматическая отправка заявок не выполняется.";
+    const text = (message.text ?? "").trim().split("@")[0].split(" ")[0].toLowerCase();
+    if (text === "/demo") {
+      await sendDemoSignal(chatId!, env);
+      return;
     }
-    await telegramApi(env, "sendMessage", { chat_id: chatId, text: reply });
+    if (text === "/start" || text === "/status" || text === "/help") {
+      await telegramApi(env, "sendMessage", { chat_id: chatId, text: SAFE_REPLY });
+      return;
+    }
+    await telegramApi(env, "sendMessage", {
+      chat_id: chatId,
+      text: SAFE_REPLY + "\n\nДля проверки карточки отправь команду /demo."
+    });
     return;
   }
 
@@ -69,13 +136,54 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
   if (callback) {
     const userId = callback.from?.id;
     const chatId = callback.message?.chat?.id;
-    if (allowed(userId, env.ALLOWED_USER_IDS) && allowed(chatId, env.ALLOWED_CHAT_IDS)) {
+    if (!allowed(userId, env.ALLOWED_USER_IDS) || !allowed(chatId, env.ALLOWED_CHAT_IDS)) {
       await telegramApi(env, "answerCallbackQuery", {
         callback_query_id: callback.id,
-        text: "Реальные заявки пока отключены. Это безопасная тестовая версия.",
+        text: "Доступ запрещён.",
         show_alert: true
       });
+      return;
     }
+
+    if (callback.data === "demo:preview") {
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Открываю тестовую карточку."
+      });
+      await sendDemoPreview(chatId!, env);
+      return;
+    }
+
+    if (callback.data === "demo:confirm") {
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Тестовый просмотр подтверждён. Заявка не отправлялась.",
+        show_alert: true
+      });
+      await telegramApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Тест карточки подтверждён.\nРеальная сделка не открыта. В Финам ничего не отправлялось."
+      });
+      return;
+    }
+
+    if (callback.data === "demo:cancel") {
+      await telegramApi(env, "answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Тестовая карточка закрыта."
+      });
+      await telegramApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: "Тест отменён. Реальные заявки отключены."
+      });
+      return;
+    }
+
+    await telegramApi(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      text: "Неизвестное действие.",
+      show_alert: true
+    });
   }
 }
 
@@ -92,7 +200,6 @@ export default {
       });
     }
 
-    // Phone-friendly setup page. The setup secret is entered locally and sent only in a header.
     if (request.method === "GET" && url.pathname === "/admin/setup-check") {
       return json({
         workerResponding: true,
@@ -117,8 +224,6 @@ document.getElementById('f').addEventListener('submit',async e=>{e.preventDefaul
 </script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     }
 
-    // One-time setup helper: register this Worker as the Telegram webhook.
-    // It is protected by a separate secret sent only in a request header.
     if (request.method === "POST" && url.pathname === "/admin/register-webhook") {
       const setupSecret = request.headers.get("X-Setup-Secret");
       if (!env.SETUP_SECRET || setupSecret !== env.SETUP_SECRET) {
@@ -157,7 +262,6 @@ document.getElementById('f').addEventListener('submit',async e=>{e.preventDefaul
       await handleUpdate(update, env);
       return json({ ok: true });
     } catch {
-      // Do not leak credentials, provider responses, or internal exception details.
       return json({ error: "Webhook processing failed" }, 500);
     }
   }
