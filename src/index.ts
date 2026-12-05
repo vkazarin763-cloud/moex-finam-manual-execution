@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
+  SETUP_SECRET: string;
   ALLOWED_USER_IDS: string;
   ALLOWED_CHAT_IDS: string;
   REAL_TRADING_ENABLED: string;
@@ -41,7 +42,9 @@ async function telegramApi(env: Env, method: string, payload: Record<string, unk
     body: JSON.stringify(payload)
   });
   if (!response.ok) throw new Error(`Telegram API returned HTTP ${response.status}`);
-  return response.json();
+  const result = await response.json() as { ok?: boolean; description?: string };
+  if (!result.ok) throw new Error("Telegram API rejected the request");
+  return result;
 }
 
 async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
@@ -87,6 +90,26 @@ export default {
         realTradingEnabled: env.REAL_TRADING_ENABLED === "true",
         orderSubmissionImplemented: false
       });
+    }
+
+    // One-time setup helper: register this Worker as the Telegram webhook.
+    // It is protected by a separate secret sent only in a request header.
+    if (request.method === "POST" && url.pathname === "/admin/register-webhook") {
+      const setupSecret = request.headers.get("X-Setup-Secret");
+      if (!env.SETUP_SECRET || setupSecret !== env.SETUP_SECRET) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      try {
+        await telegramApi(env, "setWebhook", {
+          url: `${url.origin}/telegram/webhook`,
+          secret_token: env.WEBHOOK_SECRET,
+          allowed_updates: ["message", "callback_query"],
+          drop_pending_updates: false
+        });
+        return json({ ok: true, webhookRegistered: true });
+      } catch {
+        return json({ error: "Webhook registration failed" }, 502);
+      }
     }
 
     if (request.method !== "POST" || url.pathname !== "/telegram/webhook") {
