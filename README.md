@@ -31,8 +31,9 @@ Never commit secrets, account identifiers, access tokens, or real trading creden
 The first Finam integration step is deliberately read-only.
 
 Configure these values as **Cloudflare Worker Secrets** (Production):
-- `FINAM_API_SECRET` — secret API key created in the Finam Trade API portal.
-- `FINAM_SOURCE_APP_ID` — source application ID issued/shown by Finam for the API application.
+- `FINAM_API_SECRET` — API token (secret key) created in the Finam Trade API portal.
+
+The `source_app_id` field is optional in the standard authentication flow and is not required for this initial connection. Finam documents it as an application-source identifier; it is relevant for application-specific API limit arrangements, not a second credential every user must locate.
 
 Do not put either value in Git, GitHub workflow files, Telegram, or chat messages. The existing `SETUP_SECRET` remains required to call the protected admin endpoint.
 
