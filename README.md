@@ -24,3 +24,20 @@ A separate Telegram-to-Finam manual execution service. This repository is intent
 The first deployment must run in safe/read-only mode. The execution implementation will not be enabled until the current official Finam API contract has been checked and the complete preview/confirm, duplicate-prevention, stale-price, audit, and error-handling paths have tests.
 
 Never commit secrets, account identifiers, access tokens, or real trading credentials.
+
+
+## Finam read-only connection check
+
+The first Finam integration step is deliberately read-only.
+
+Configure these values as **Cloudflare Worker Secrets** (Production):
+- `FINAM_API_SECRET` — secret API key created in the Finam Trade API portal.
+- `FINAM_SOURCE_APP_ID` — source application ID issued/shown by Finam for the API application.
+
+Do not put either value in Git, GitHub workflow files, Telegram, or chat messages. The existing `SETUP_SECRET` remains required to call the protected admin endpoint.
+
+After the Worker has been deployed with these secrets, send a POST request to `/admin/finam-check` with the header `X-Setup-Secret: <SETUP_SECRET>`. The endpoint authenticates with Finam, requests session details, and reads each accessible account. It returns only account identifiers, account type/status, and position counts; it never returns the Finam session token or credential values.
+
+This endpoint does **not** place, modify, or cancel orders. No order-submission code is included. `REAL_TRADING_ENABLED=false` remains unchanged.
+
+Official API reference: https://api.finam.ru/docs/grpc/
