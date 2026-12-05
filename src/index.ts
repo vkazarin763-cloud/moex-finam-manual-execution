@@ -10,7 +10,6 @@ export interface Env {
   REAL_TRADING_ENABLED: string;
   APP_MODE: string;
   FINAM_API_SECRET: string;
-  FINAM_SOURCE_APP_ID: string;
 }
 
 type TelegramUpdate = {
@@ -261,7 +260,6 @@ export default {
         botTokenConfigured: Boolean(env.BOT_TOKEN),
         webhookSecretConfigured: Boolean(env.WEBHOOK_SECRET),
         finamApiSecretConfigured: Boolean(env.FINAM_API_SECRET),
-        finamSourceAppIdConfigured: Boolean(env.FINAM_SOURCE_APP_ID),
         mode: env.APP_MODE || "safe-scaffold"
       });
     }
