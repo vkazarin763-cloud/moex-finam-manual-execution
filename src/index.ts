@@ -253,55 +253,6 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
     }
 
     await telegramApi(env, "answerCallbackQuery", {
-        callback_query_id: callback.id,
-        text: `Выбран тестовый тип: ${selectedType}.`
-      });
-      await telegramApi(env, "sendMessage", {
-        chat_id: chatId,
-        text: `Тип заявки выбран: ${selectedType} (тест). Это не отправка заявки в Finam.`
-      });
-      return;
-    }
-
-    if (callback.data === "demo:qty:1" || callback.data === "demo:qty:10" || callback.data === "demo:qty:100") {
-      const quantity = callback.data.split(":")[2];
-      await telegramApi(env, "answerCallbackQuery", {
-        callback_query_id: callback.id,
-        text: `Тестовое количество: ${quantity}.`
-      });
-      await telegramApi(env, "sendMessage", {
-        chat_id: chatId,
-        text: `Количество выбрано: ${quantity} (тест). Это значение не передаётся брокеру.`
-      });
-      return;
-    }
-
-    if (callback.data === "demo:confirm") {
-      await telegramApi(env, "answerCallbackQuery", {
-        callback_query_id: callback.id,
-        text: "Тестовый просмотр подтверждён. Заявка не отправлялась.",
-        show_alert: true
-      });
-      await telegramApi(env, "sendMessage", {
-        chat_id: chatId,
-        text: "✅ Тест карточки подтверждён.\nРеальная сделка не открыта. В Финам ничего не отправлялось."
-      });
-      return;
-    }
-
-    if (callback.data === "demo:cancel") {
-      await telegramApi(env, "answerCallbackQuery", {
-        callback_query_id: callback.id,
-        text: "Тестовая карточка закрыта."
-      });
-      await telegramApi(env, "sendMessage", {
-        chat_id: chatId,
-        text: "Тест отменён. Реальные заявки отключены."
-      });
-      return;
-    }
-
-    await telegramApi(env, "answerCallbackQuery", {
       callback_query_id: callback.id,
       text: "Неизвестное действие.",
       show_alert: true
