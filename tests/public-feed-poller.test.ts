@@ -31,9 +31,9 @@ function makeDb() {
                 return { meta: { changes: 1 } };
               }
               if (sql.startsWith("UPDATE")) {
-                const id = String(args[1]);
+                const id = String(args[args.length - 1]);
                 const row = rows.get(id);
-                if (row) row.status = String(args[0]);
+                if (row) row.status = sql.includes("status='sent'") ? "sent" : "failed";
                 return { meta: { changes: row ? 1 : 0 } };
               }
               return { meta: { changes: 0 } };
