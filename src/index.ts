@@ -1,5 +1,6 @@
 import { inspectFinamConnection } from "./finam.ts";
 import { ingestExternalSignal } from "./signal-ingest.ts";
+import { pollPublicSignalFeed } from "./public-feed-poller.ts";
 
 export interface Env {
   DB: D1Database;
@@ -243,6 +244,9 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(pollPublicSignalFeed(env));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
