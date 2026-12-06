@@ -31,12 +31,6 @@ type PublicFeed = {
   signals: FeedSignal[];
 };
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" }
-  });
-
 function parseTime(value: unknown): number | null {
   if (typeof value !== "string" || value.length > 64) return null;
   const parsed = Date.parse(value);
