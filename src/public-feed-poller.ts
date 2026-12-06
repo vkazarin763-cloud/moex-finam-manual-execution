@@ -130,7 +130,11 @@ export async function pollPublicSignalFeed(env: PublicFeedEnv): Promise<Record<s
 
   let feed: PublicFeed;
   try {
-    feed = await response.json() as PublicFeed;
+    const parsed: unknown = await response.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "Public feed JSON invalid", delivered: 0, skipped: 0 };
+    }
+    feed = parsed as PublicFeed;
   } catch {
     return { ok: false, error: "Public feed JSON invalid", delivered: 0, skipped: 0 };
   }
@@ -147,10 +151,12 @@ export async function pollPublicSignalFeed(env: PublicFeedEnv): Promise<Record<s
   let skipped = 0;
   const candidates = feed.signals
     .map((item) => validateFeedSignal(item, now))
-    .filter((item): item is FeedSignal => item !== null)
-    .slice(0, MAX_BATCH_SIZE);
+    .filter((item): item is FeedSignal => item !== null);
+  let attempted = 0;
 
+  try {
   for (const signal of candidates) {
+    if (attempted >= MAX_BATCH_SIZE) break;
     const inserted = await env.DB.prepare(
       "INSERT OR IGNORE INTO external_signal_deliveries (source_signal_id, instrument, direction, published_at, status) VALUES (?, ?, ?, ?, 'pending')"
     ).bind(signal.signal_id, signal.instrument, signal.direction, signal.signal_created_at).run();
@@ -168,6 +174,7 @@ export async function pollPublicSignalFeed(env: PublicFeedEnv): Promise<Record<s
       continue;
     }
 
+    attempted += 1;
     try {
       const messageId = await sendTelegram(env, chatId, formatSignal(signal));
       await env.DB.prepare(
@@ -180,6 +187,14 @@ export async function pollPublicSignalFeed(env: PublicFeedEnv): Promise<Record<s
       ).bind(signal.signal_id).run();
       skipped += 1;
     }
+  }
+  } catch {
+    return {
+      ok: false,
+      error: "Signal delivery table unavailable; migration 0003 is required",
+      delivered,
+      skipped
+    };
   }
 
   return { ok: true, delivered, skipped, candidates: candidates.length };
