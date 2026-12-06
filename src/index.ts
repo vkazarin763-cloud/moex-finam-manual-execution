@@ -1,5 +1,6 @@
 import { inspectFinamConnection } from "./finam.ts";
 import { ingestExternalSignal } from "./signal-ingest.ts";
+import { createExecutionDraft } from "./execution-drafts.ts";
 
 export interface Env {
   DB: D1Database;
@@ -245,6 +246,14 @@ async function handleUpdate(update: TelegramUpdate, env: Env): Promise<void> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (request.method === "POST" && url.pathname === "/admin/order-draft") {
+      return createExecutionDraft(
+        request,
+        env,
+        request.headers.get("X-Setup-Secret")
+      );
+    }
 
     if (request.method === "POST" && url.pathname === "/ingest/external-signal") {
       return ingestExternalSignal(
