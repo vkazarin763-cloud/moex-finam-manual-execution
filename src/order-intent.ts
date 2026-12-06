@@ -35,7 +35,7 @@ export interface PreparedExecutionIntent {
   validationStatus: "valid";
 }
 
-const DECIMAL = /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/;
+const DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const SYMBOL = /^[A-Z0-9][A-Z0-9._-]{0,39}@[A-Z0-9_-]{2,12}$/;
 
 function optionalPrice(value: string | null | undefined, field: string): string | null {
@@ -68,7 +68,7 @@ export function prepareExecutionIntent(signal: IncomingSignal): PreparedExecutio
     throw new Error("unsupported timeInForce");
   }
   const created = Date.parse(signal.signalCreatedAt);
-  if (!Number.isFinite(created) || !/^\\d{4}-\\d{2}-\\d{2}T.*Z$/.test(signal.signalCreatedAt)) {
+  if (!Number.isFinite(created) || !/^\d{4}-\d{2}-\d{2}T.*Z$/.test(signal.signalCreatedAt)) {
     throw new Error("signalCreatedAt must be an ISO-8601 UTC timestamp");
   }
   if (created > Date.now() + 5 * 60_000 || created < Date.now() - 72 * 60 * 60_000) {
