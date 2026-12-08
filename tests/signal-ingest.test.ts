@@ -67,7 +67,8 @@ test("accepts MOEX FORTS futures and uses collection time when publication time 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        origin: "ai_agents",\n        signal_id: "abcdef1234567890abcd",
+        origin: "ai_agents",
+        signal_id: "abcdef1234567890abcd",
         source: "telegram-futures",
         source_url: "https://t.me/s/demo",
         published_at: null,
