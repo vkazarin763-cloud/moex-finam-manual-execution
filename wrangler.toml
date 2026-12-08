@@ -2,8 +2,7 @@ name = "moex-finam-manual-execution"
 main = "src/index.ts"
 compatibility_date = "2026-12-05"
 
-[vars]
-ALLOWED_CHAT_IDS = "7898623218"
+# Configure ALLOWED_CHAT_IDS as a Cloudflare Worker secret/variable before deployment.
 
 [observability.logs]
 enabled = true
