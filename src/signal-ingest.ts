@@ -6,7 +6,8 @@ export interface SignalIngestEnv {
 }
 
 export interface AgentMoexSignal {
-  origin: "ai_agents";\n  signal_id: string;
+  origin: "ai_agents";
+  signal_id: string;
   source: string;
   source_url: string;
   published_at: string;
@@ -51,7 +52,8 @@ function validPrice(value: unknown): value is number | null | undefined {
 function validateSignal(value: unknown): AgentMoexSignal | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const s = value as Record<string, unknown>;
-  if (s.origin !== "ai_agents") return null;\n  if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
+  if (s.origin !== "ai_agents") return null;
+  if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
   if (typeof s.source !== "string" || !s.source.trim() || s.source.length > 80) return null;
   if (typeof s.source_url !== "string" || !s.source_url.startsWith("https://") || s.source_url.length > 1000) return null;
   if (s.published_at !== null && s.published_at !== undefined && !validTimestamp(s.published_at)) return null;
