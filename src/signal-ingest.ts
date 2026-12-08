@@ -5,8 +5,8 @@ export interface SignalIngestEnv {
   SIGNAL_INGEST_SECRET: string;
 }
 
-export interface ExternalMoexSignal {
-  signal_id: string;
+export interface AgentMoexSignal {
+  origin: "ai_agents";\n  signal_id: string;
   source: string;
   source_url: string;
   published_at: string;
@@ -48,10 +48,10 @@ function validPrice(value: unknown): value is number | null | undefined {
     (typeof value === "number" && Number.isFinite(value) && value > 0);
 }
 
-function validateSignal(value: unknown): ExternalMoexSignal | null {
+function validateSignal(value: unknown): AgentMoexSignal | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const s = value as Record<string, unknown>;
-  if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
+  if (s.origin !== "ai_agents") return null;\n  if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
   if (typeof s.source !== "string" || !s.source.trim() || s.source.length > 80) return null;
   if (typeof s.source_url !== "string" || !s.source_url.startsWith("https://") || s.source_url.length > 1000) return null;
   if (s.published_at !== null && s.published_at !== undefined && !validTimestamp(s.published_at)) return null;
@@ -70,13 +70,13 @@ function validateSignal(value: unknown): ExternalMoexSignal | null {
       (!Array.isArray(s.parse_notes) || s.parse_notes.length > 20 ||
        !s.parse_notes.every((v) => typeof v === "string" && v.length <= 300))) return null;
   if (!s.published_at) s.published_at = s.collected_at;
-  return s as unknown as ExternalMoexSignal;
+  return s as unknown as AgentMoexSignal;
 }
 
-function formatSignal(s: ExternalMoexSignal): string {
+function formatSignal(s: AgentMoexSignal): string {
   const targets = (s.target_prices ?? []).join(", ") || "не указаны";
   const lines = [
-    "📡 ВНЕШНИЙ СИГНАЛ MOEX · ПРЕДПРОСМОТР",
+    "🤖 СИГНАЛ ИИ-АГЕНТОВ MOEX",
     "",
     `Инструмент: ${s.instrument}`,
     `Направление: ${s.direction}`,
