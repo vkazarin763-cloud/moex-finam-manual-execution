@@ -29,3 +29,24 @@ test("legacy external-signal ingestion route is unavailable", async () => {
   const response = await worker.fetch(new Request("https://worker.test/ingest/external-signal", { method: "POST" }), env);
   assert.equal(response.status, 404);
 });
+
+test("agent signal endpoint requires the ingest secret", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/ingest/agent-signal", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}"
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("agent signal endpoint rejects payloads not marked as AI-agent origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/ingest/agent-signal", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Signal-Ingest-Secret": "test-secret"
+    },
+    body: JSON.stringify({ origin: "ordinary_signals" })
+  }), env);
+  assert.equal(response.status, 400);
+});
