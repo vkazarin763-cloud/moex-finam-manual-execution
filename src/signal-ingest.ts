@@ -5,7 +5,8 @@ export interface SignalIngestEnv {
   SIGNAL_INGEST_SECRET: string;
 }
 
-export interface ExternalMoexSignal {
+export interface AgentMoexSignal {
+  origin: "ai_agents";
   signal_id: string;
   source: string;
   source_url: string;
@@ -48,9 +49,10 @@ function validPrice(value: unknown): value is number | null | undefined {
     (typeof value === "number" && Number.isFinite(value) && value > 0);
 }
 
-function validateSignal(value: unknown): ExternalMoexSignal | null {
+function validateSignal(value: unknown): AgentMoexSignal | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const s = value as Record<string, unknown>;
+  if (s.origin !== "ai_agents") return null;
   if (typeof s.signal_id !== "string" || !/^[a-f0-9]{12,64}$/i.test(s.signal_id)) return null;
   if (typeof s.source !== "string" || !s.source.trim() || s.source.length > 80) return null;
   if (typeof s.source_url !== "string" || !s.source_url.startsWith("https://") || s.source_url.length > 1000) return null;
@@ -70,13 +72,13 @@ function validateSignal(value: unknown): ExternalMoexSignal | null {
       (!Array.isArray(s.parse_notes) || s.parse_notes.length > 20 ||
        !s.parse_notes.every((v) => typeof v === "string" && v.length <= 300))) return null;
   if (!s.published_at) s.published_at = s.collected_at;
-  return s as unknown as ExternalMoexSignal;
+  return s as unknown as AgentMoexSignal;
 }
 
-function formatSignal(s: ExternalMoexSignal): string {
+function formatSignal(s: AgentMoexSignal): string {
   const targets = (s.target_prices ?? []).join(", ") || "не указаны";
   const lines = [
-    "📡 ВНЕШНИЙ СИГНАЛ MOEX · ПРЕДПРОСМОТР",
+    "🤖 СИГНАЛ ИИ-АГЕНТОВ MOEX",
     "",
     `Инструмент: ${s.instrument}`,
     `Направление: ${s.direction}`,
@@ -125,14 +127,26 @@ export async function ingestExternalSignal(
     "INSERT OR IGNORE INTO external_signal_deliveries (source_signal_id, instrument, direction, published_at, status) VALUES (?, ?, ?, ?, 'pending')"
   ).bind(signal.signal_id, signal.instrument, signal.direction, signal.published_at).run();
 
-  const existing = await env.DB.prepare(
-    "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
-  ).bind(signal.signal_id).first<{ status: string }>();
+  if ((inserted.meta?.changes ?? 0) === 0) {
+    const existing = await env.DB.prepare(
+      "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
+    ).bind(signal.signal_id).first<{ status: string }>();
 
-  if (!existing) return json({ error: "Signal persistence failed" }, 500);
-  if ((inserted.meta?.changes ?? 0) === 0 && existing.status === "sent") {
-    return json({ ok: true, duplicate: true });
+    if (!existing) return json({ error: "Signal persistence failed" }, 500);
+    if (existing.status !== "failed") {
+      return json({ ok: true, duplicate: true });
+    }
+
+    // Claim a failed delivery atomically so concurrent retries cannot send twice.
+    const retry = await env.DB.prepare(
+      "UPDATE external_signal_deliveries SET status='pending', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=? AND status='failed'"
+    ).bind(signal.signal_id).run();
+    if ((retry.meta?.changes ?? 0) === 0) {
+      return json({ ok: true, duplicate: true });
+    }
   }
+
+  if (!env.BOT_TOKEN) return json({ error: "Telegram bot is not configured" }, 503);
 
   try {
     const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {

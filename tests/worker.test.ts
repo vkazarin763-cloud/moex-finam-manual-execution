@@ -2,62 +2,51 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.ts";
 
-const originalFetch = globalThis.fetch;
 const env = {
-  FINAM_API_SECRET: "private-api-secret",
-  SETUP_SECRET: "setup-secret-for-test",
-  APP_MODE: "safe-scaffold",
-  REAL_TRADING_ENABLED: "false"
+  DB: {} as D1Database,
+  BOT_TOKEN: "test-token",
+  ALLOWED_CHAT_IDS: "123456789",
+  SIGNAL_INGEST_SECRET: "test-secret"
 } as Parameters<typeof worker.fetch>[1];
 
-test("health endpoint explicitly reports that order submission is not implemented", async () => {
+test("health identifies an informational agent signal gateway with trading disabled", async () => {
   const response = await worker.fetch(new Request("https://worker.test/health"), env);
   const body = await response.json() as Record<string, unknown>;
   assert.equal(response.status, 200);
-  assert.equal(body.ok, true);
+  assert.equal(body.service, "agent-signal-gateway");
   assert.equal(body.realTradingEnabled, false);
   assert.equal(body.orderSubmissionImplemented, false);
 });
 
-test("Finam check rejects missing setup authorization before contacting Finam", async () => {
-  let called = false;
-  globalThis.fetch = (async () => {
-    called = true;
-    return Response.json({});
-  }) as typeof fetch;
-  try {
-    const response = await worker.fetch(new Request("https://worker.test/admin/finam-check", { method: "POST" }), env);
-    assert.equal(response.status, 401);
-    assert.equal(called, false);
-  } finally {
-    globalThis.fetch = originalFetch;
+test("legacy manual-execution and Finam administration routes are unavailable", async () => {
+  for (const path of ["/admin/finam-check", "/admin/setup", "/telegram/webhook", "/admin/register-webhook"]) {
+    const response = await worker.fetch(new Request("https://worker.test" + path, { method: "POST" }), env);
+    assert.equal(response.status, 404, path);
   }
 });
 
-test("authorized Finam check returns only a read-only summary and calls read endpoints only", async () => {
-  const paths: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = new URL(String(input));
-    paths.push(url.pathname);
-    if (url.pathname === "/v1/sessions") return Response.json({ token: "private-session-token" });
-    if (url.pathname === "/v1/sessions/details") return Response.json({ account_ids: [], readonly: true });
-    throw new Error("Unexpected endpoint");
-  }) as typeof fetch;
+test("legacy external-signal ingestion route is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/ingest/external-signal", { method: "POST" }), env);
+  assert.equal(response.status, 404);
+});
 
-  try {
-    const request = new Request("https://worker.test/admin/finam-check", {
-      method: "POST",
-      headers: { "X-Setup-Secret": "setup-secret-for-test" }
-    });
-    const response = await worker.fetch(request, env);
-    const body = await response.json() as Record<string, unknown>;
-    assert.equal(response.status, 200);
-    assert.equal(body.ok, true);
-    assert.equal(body.mode, "read-only-check");
-    assert.equal(body.orderSubmissionImplemented, false);
-    assert.deepEqual(paths, ["/v1/sessions", "/v1/sessions/details"]);
-    assert.ok(!JSON.stringify(body).includes("private-session-token"));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test("agent signal endpoint requires the ingest secret", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/ingest/agent-signal", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}"
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("agent signal endpoint rejects payloads not marked as AI-agent origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/ingest/agent-signal", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Signal-Ingest-Secret": "test-secret"
+    },
+    body: JSON.stringify({ origin: "ordinary_signals" })
+  }), env);
+  assert.equal(response.status, 400);
 });
