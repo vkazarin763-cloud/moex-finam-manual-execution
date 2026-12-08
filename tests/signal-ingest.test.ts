@@ -7,7 +7,7 @@ const env = {
     prepare() { throw new Error("database must not be touched for rejected requests"); }
   } as unknown as D1Database,
   BOT_TOKEN: "test-token",
-  ALLOWED_CHAT_IDS: "7898623218",
+  ALLOWED_CHAT_IDS: "123456789",
   SIGNAL_INGEST_SECRET: "test-secret"
 };
 
