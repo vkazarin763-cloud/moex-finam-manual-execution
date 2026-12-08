@@ -127,14 +127,26 @@ export async function ingestExternalSignal(
     "INSERT OR IGNORE INTO external_signal_deliveries (source_signal_id, instrument, direction, published_at, status) VALUES (?, ?, ?, ?, 'pending')"
   ).bind(signal.signal_id, signal.instrument, signal.direction, signal.published_at).run();
 
-  const existing = await env.DB.prepare(
-    "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
-  ).bind(signal.signal_id).first<{ status: string }>();
+  if ((inserted.meta?.changes ?? 0) === 0) {
+    const existing = await env.DB.prepare(
+      "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
+    ).bind(signal.signal_id).first<{ status: string }>();
 
-  if (!existing) return json({ error: "Signal persistence failed" }, 500);
-  if ((inserted.meta?.changes ?? 0) === 0 && existing.status === "sent") {
-    return json({ ok: true, duplicate: true });
+    if (!existing) return json({ error: "Signal persistence failed" }, 500);
+    if (existing.status !== "failed") {
+      return json({ ok: true, duplicate: true });
+    }
+
+    // Claim a failed delivery atomically so concurrent retries cannot send twice.
+    const retry = await env.DB.prepare(
+      "UPDATE external_signal_deliveries SET status='pending', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=? AND status='failed'"
+    ).bind(signal.signal_id).run();
+    if ((retry.meta?.changes ?? 0) === 0) {
+      return json({ ok: true, duplicate: true });
+    }
   }
+
+  if (!env.BOT_TOKEN) return json({ error: "Telegram bot is not configured" }, 503);
 
   try {
     const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
