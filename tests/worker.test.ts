@@ -5,7 +5,7 @@ import worker from "../src/index.ts";
 const env = {
   DB: {} as D1Database,
   BOT_TOKEN: "test-token",
-  ALLOWED_CHAT_IDS: "7898623218",
+  ALLOWED_CHAT_IDS: "123456789",
   SIGNAL_INGEST_SECRET: "test-secret"
 } as Parameters<typeof worker.fetch>[1];
 
