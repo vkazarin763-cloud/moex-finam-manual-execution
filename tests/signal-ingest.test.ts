@@ -89,3 +89,42 @@ test("accepts MOEX FORTS futures and uses collection time when publication time 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("does not resend an already pending signal", async () => {
+  const envWithDb = {
+    ...env,
+    DB: {
+      prepare(sql: string) {
+        return {
+          bind() {
+            if (sql.includes("INSERT OR IGNORE")) {
+              return { run: async () => ({ meta: { changes: 0 } }) };
+            }
+            if (sql.includes("SELECT status")) {
+              return { first: async () => ({ status: "pending" }) };
+            }
+            throw new Error("unexpected database query");
+          }
+        };
+      }
+    } as unknown as D1Database
+  };
+  const request = new Request("https://worker.example/ingest/agent-signal", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      origin: "ai_agents",
+      signal_id: "abcdef1234567890abcd",
+      source: "telegram-futures",
+      source_url: "https://t.me/s/demo",
+      published_at: new Date().toISOString(),
+      instrument: "SI-6.26@FORTS",
+      direction: "SHORT"
+    })
+  });
+  const response = await ingestExternalSignal(request, envWithDb, "test-secret");
+  const body = await response.json() as { ok?: boolean; duplicate?: boolean };
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.duplicate, true);
+});
