@@ -77,6 +77,8 @@ function validateSignal(value: unknown): AgentMoexSignal | null {
 
 function formatSignal(s: AgentMoexSignal): string {
   const targets = (s.target_prices ?? []).join(", ") || "не указаны";
+  const finamPlan = s.decision === "approved" &&
+    Boolean(s.completeness?.includes("Finam quote"));
   const lines = [
     "🤖 СИГНАЛ ИИ-АГЕНТОВ MOEX",
     "",
@@ -87,16 +89,18 @@ function formatSignal(s: AgentMoexSignal): string {
     `Горизонт: ${s.horizon || "не указан"}`,
     `Таймфрейм: ${s.timeframe || "не указан"}`,
     `Вход: ${s.entry_text || (s.entry_price ?? "не указан")}`,
-    `Стоп источника: ${s.stop_price ?? "не указан"}`,
-    `Цели источника: ${targets}`,
+    `Стоп ${finamPlan ? "(Finam)" : "источника"}: ${s.stop_price ?? "не указан"}`,
+    `Цели ${finamPlan ? "(Finam)" : "источника"}: ${targets}`,
     `Полнота: ${s.completeness || "не оценена"}`,
     s.score === undefined ? "" : `Оценка фильтра: ${s.score}/100`,
     s.decision ? `Решение фильтра: ${s.decision}` : "",
     "",
     `Источник: ${s.source_url}`,
     "",
-    "Это информационный сигнал, не заявка. Котировка не проверялась.",
-    "Реальная торговля и отправка заявок отключены."
+    finamPlan
+      ? "Котировка и уровни проверены по Finam на момент сканирования."
+      : "Это информационный сигнал, не заявка. Котировка не проверялась.",
+    "Это аналитическая информация, не заявка. Реальная торговля отключена."
   ].filter(Boolean);
   return lines.join("\n").slice(0, 3900);
 }
