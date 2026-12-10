@@ -169,6 +169,7 @@ export async function ingestExternalSignal(
 
   if (!env.BOT_TOKEN) return json({ error: "Telegram bot is not configured", code: "telegram_not_configured" }, 503);
 
+  let telegramMessageId: number | null = null;
   try {
     const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST",
@@ -177,6 +178,7 @@ export async function ingestExternalSignal(
     });
     const result = await response.json() as { ok?: boolean; result?: { message_id?: number } };
     if (!response.ok || !result.ok) throw new Error("Telegram delivery failed");
+    telegramMessageId = result.result?.message_id ?? null;
   } catch {
     try {
       await env.DB.prepare(
@@ -192,8 +194,8 @@ export async function ingestExternalSignal(
   // because the bookkeeping update failed; the message may already be visible.
   try {
     await env.DB.prepare(
-      "UPDATE external_signal_deliveries SET status='sent', telegram_message_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
-    ).bind(signal.signal_id).run();
+      "UPDATE external_signal_deliveries SET status='sent', telegram_message_id=?, updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
+    ).bind(telegramMessageId, signal.signal_id).run();
   } catch {
     return json({ ok: true, delivered: true, duplicate: false, warning: "delivery_record_update_failed" });
   }
