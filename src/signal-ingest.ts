@@ -127,30 +127,47 @@ export async function ingestExternalSignal(
     return json({ error: "No allowed destination configured" }, 503);
   }
 
-  const inserted = await env.DB.prepare(
-    "INSERT OR IGNORE INTO external_signal_deliveries (source_signal_id, instrument, direction, published_at, status) VALUES (?, ?, ?, ?, 'pending')"
-  ).bind(signal.signal_id, signal.instrument, signal.direction, signal.published_at).run();
+  // Keep persistence failures distinct from Telegram failures. D1 exceptions
+  // previously escaped this handler and surfaced as opaque Worker HTTP 500s.
+  let inserted: D1Result;
+  try {
+    inserted = await env.DB.prepare(
+      "INSERT OR IGNORE INTO external_signal_deliveries (source_signal_id, instrument, direction, published_at, status) VALUES (?, ?, ?, ?, 'pending')"
+    ).bind(signal.signal_id, signal.instrument, signal.direction, signal.published_at).run();
+  } catch {
+    return json({ error: "Signal persistence unavailable", code: "d1_insert_failed" }, 503);
+  }
 
   if ((inserted.meta?.changes ?? 0) === 0) {
-    const existing = await env.DB.prepare(
-      "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
-    ).bind(signal.signal_id).first<{ status: string }>();
+    let existing: { status: string } | null;
+    try {
+      existing = await env.DB.prepare(
+        "SELECT status FROM external_signal_deliveries WHERE source_signal_id = ?"
+      ).bind(signal.signal_id).first<{ status: string }>();
+    } catch {
+      return json({ error: "Signal persistence unavailable", code: "d1_lookup_failed" }, 503);
+    }
 
-    if (!existing) return json({ error: "Signal persistence failed" }, 500);
+    if (!existing) return json({ error: "Signal persistence failed", code: "d1_row_missing" }, 503);
     if (existing.status !== "failed") {
       return json({ ok: true, duplicate: true });
     }
 
     // Claim a failed delivery atomically so concurrent retries cannot send twice.
-    const retry = await env.DB.prepare(
-      "UPDATE external_signal_deliveries SET status='pending', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=? AND status='failed'"
-    ).bind(signal.signal_id).run();
+    let retry: D1Result;
+    try {
+      retry = await env.DB.prepare(
+        "UPDATE external_signal_deliveries SET status='pending', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=? AND status='failed'"
+      ).bind(signal.signal_id).run();
+    } catch {
+      return json({ error: "Signal persistence unavailable", code: "d1_retry_claim_failed" }, 503);
+    }
     if ((retry.meta?.changes ?? 0) === 0) {
       return json({ ok: true, duplicate: true });
     }
   }
 
-  if (!env.BOT_TOKEN) return json({ error: "Telegram bot is not configured" }, 503);
+  if (!env.BOT_TOKEN) return json({ error: "Telegram bot is not configured", code: "telegram_not_configured" }, 503);
 
   try {
     const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
@@ -160,14 +177,25 @@ export async function ingestExternalSignal(
     });
     const result = await response.json() as { ok?: boolean; result?: { message_id?: number } };
     if (!response.ok || !result.ok) throw new Error("Telegram delivery failed");
-    await env.DB.prepare(
-      "UPDATE external_signal_deliveries SET status='sent', telegram_message_id=?, updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
-    ).bind(result.result?.message_id ?? null, signal.signal_id).run();
-    return json({ ok: true, delivered: true, duplicate: false });
   } catch {
-    await env.DB.prepare(
-      "UPDATE external_signal_deliveries SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
-    ).bind(signal.signal_id).run();
-    return json({ error: "Telegram delivery failed" }, 502);
+    try {
+      await env.DB.prepare(
+        "UPDATE external_signal_deliveries SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
+      ).bind(signal.signal_id).run();
+    } catch {
+      // Preserve the Telegram failure response; D1 diagnostics are available in Worker logs.
+    }
+    return json({ error: "Telegram delivery failed", code: "telegram_send_failed" }, 502);
   }
+
+  // A successful Telegram send must not be reported as a failed delivery just
+  // because the bookkeeping update failed; the message may already be visible.
+  try {
+    await env.DB.prepare(
+      "UPDATE external_signal_deliveries SET status='sent', telegram_message_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE source_signal_id=?"
+    ).bind(signal.signal_id).run();
+  } catch {
+    return json({ ok: true, delivered: true, duplicate: false, warning: "delivery_record_update_failed" });
+  }
+  return json({ ok: true, delivered: true, duplicate: false });
 }
