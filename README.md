@@ -1,44 +1,56 @@
-# MOEX Finam Manual Execution
+# MOEX Finam Autonomous Execution
 
-A separate Telegram-to-Finam manual execution service. This repository is intentionally isolated from `moex-portfolio-system`.
+A standalone autonomous long/short portfolio execution service for the MOEX experiment. It is isolated from `moex-portfolio-system`.
 
-## Safety status
+## Operating model
 
-- Real order placement is **disabled by default**.
-- No order endpoint is implemented in this initial scaffold.
-- No automatic execution from incoming signals.
-- No credentials or tokens belong in Git.
-- Telegram access must be restricted by both user ID and chat ID.
-- A real order must eventually require a preview and a second, explicit confirmation.
-- Virtual trading and signal generation remain in their existing repository and are not modified here.
+- The system autonomously researches MOEX equities, evaluates fundamentals, disclosures, news and corporate events, manages the portfolio, and submits orders through the Finam API.
+- No per-trade manual confirmation flow.
+- Initial live universe: MOEX shares only. Futures are out of scope.
+- Initial sizing: minimum available lot, subject to available cash, instrument tradability and exchange constraints.
+- The system reports decisions, orders, fills, positions, P&L and errors to the configured Telegram destination.
 
-## Planned architecture
+## Infrastructure
 
-- Cloudflare Worker: Telegram webhook and guarded execution workflow.
-- Cloudflare D1: pending intents, idempotency keys, order audit log.
-- Cloudflare Worker Secrets: Telegram bot token, webhook secret, Finam credentials, allowlisted Telegram IDs.
-- GitHub Actions: tests and validation only; not a continuously running service.
+- GitHub repository and GitHub Actions for scheduled orchestration, tests and deployment automation.
+- GitHub Actions Secrets for Finam credentials and notification credentials. Never commit secrets or print them in logs.
+- Finam API for account, market and order operations.
+- Persistent state and append-only audit records for decisions, order intents, submissions, fills and position changes.
+- Cloudflare is not part of the target architecture.
 
-## Configuration principles
+GitHub Actions is a scheduled runner, not a continuously running process. The implementation must account for run duration, schedule delays, concurrency, retries and missed runs. If reliable intraday supervision cannot be achieved with scheduled Actions, move the execution runtime to a continuously available host without changing the portfolio engine or exposing credentials.
 
-The first deployment must run in safe/read-only mode. The execution implementation will not be enabled until the current official Finam API contract has been checked and the complete preview/confirm, duplicate-prevention, stale-price, audit, and error-handling paths have tests.
+## Autonomous execution safeguards
 
-Never commit secrets, account identifiers, access tokens, or real trading credentials.
+Autonomy does not mean unbounded execution. Before live order submission, the engine must enforce:
+- an explicit master live-trading switch, defaulting to OFF until deployment and validation are complete;
+- equity-only instrument allowlist and minimum-lot sizing in the first phase;
+- available-cash and buying-power checks;
+- stale-quote and market-session checks;
+- duplicate-order/idempotency protection;
+- price collars and order-type validation;
+- limits on order size, concurrent positions and daily turnover;
+- reconciliation against broker orders, fills, cash and positions;
+- fail-closed behavior on missing data, API errors, inconsistent state or failed reconciliation;
+- an emergency stop switch;
+- immutable audit history and notifications.
 
+These controls are automatic. They do not require the user to approve each trade.
 
-## Finam read-only connection check
+## Rollout
 
-The first Finam integration step is deliberately read-only.
+1. Read-only Finam authentication and account/position reconciliation.
+2. Market data, equity universe and fundamental/news ingestion.
+3. Autonomous portfolio decisions in shadow mode, with no orders.
+4. Order simulator and end-to-end failure/recovery tests.
+5. Controlled live activation after the complete execution path is verified.
 
-Configure these values as **Cloudflare Worker Secrets** (Production):
-- `FINAM_API_SECRET` — API token (secret key) created in the Finam Trade API portal.
+Do not enable live trading merely because credentials are present. The live switch stays OFF until the implementation, tests, account mapping and reconciliation are verified.
 
-The `source_app_id` field is optional in the standard authentication flow and is not required for this initial connection. Finam documents it as an application-source identifier; it is relevant for application-specific API limit arrangements, not a second credential every user must locate.
+## Secrets
 
-Do not put either value in Git, GitHub workflow files, Telegram, or chat messages. The existing `SETUP_SECRET` remains required to call the protected admin endpoint.
+Configure credentials only in GitHub Actions Secrets. Never share them in chat or commit them to the repository. The exact secret names must be documented alongside the workflow and referenced only through masked environment variables.
 
-After the Worker has been deployed with these secrets, send a POST request to `/admin/finam-check` with the header `X-Setup-Secret: <SETUP_SECRET>`. The endpoint authenticates with Finam, requests session details, and reads each accessible account. It returns only account identifiers, account type/status, and position counts; it never returns the Finam session token or credential values.
+## Official API reference
 
-This endpoint does **not** place, modify, or cancel orders. No order-submission code is included. `REAL_TRADING_ENABLED=false` remains unchanged.
-
-Official API reference: https://api.finam.ru/docs/grpc/
+https://api.finam.ru/docs/grpc/
